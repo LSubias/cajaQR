@@ -6,5 +6,13 @@
   <p id="message" role="status"></p>
   <section id="qr" class="panel stack" aria-label="QR de la venta" hidden></section>
   <div id="sales" class="stack" data-show-seller="{{ 'true' if g.user.role == 'admin' else 'false' }}"></div>
+  <dialog id="receipt-preview" aria-labelledby="receipt-title">
+    <header class="receipt-preview-header">
+      <h2 id="receipt-title">Comprobante</h2>
+      <form method="dialog"><button class="secondary" autofocus>Cerrar</button></form>
+    </header>
+    <p id="receipt-feedback" role="status"></p>
+    <img id="receipt-image" alt="Comprobante de transferencia" hidden>
+  </dialog>
 </main>
 {% endblock %}

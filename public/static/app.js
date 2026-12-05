@@ -468,6 +468,24 @@ function renderSalesReports(verified) {
   }
 }
 
+function previewReceipt(sale) {
+  const dialog = byId("receipt-preview");
+  const image = byId("receipt-image");
+  const feedback = byId("receipt-feedback");
+  byId("receipt-title").textContent = "Comprobante · Venta #" + sale.id;
+  image.hidden = true;
+  feedback.textContent = "Cargando comprobante…";
+  image.onload = () => {
+    feedback.textContent = "";
+    image.hidden = false;
+  };
+  image.onerror = () => {
+    feedback.textContent = "No se pudo cargar el comprobante. Cerrá y volvé a abrirlo para reintentar.";
+  };
+  image.src = "/api/ventas/" + sale.id + "/comprobante";
+  dialog.showModal();
+}
+
 function renderSaleCards(container, sales, showSeller, refresh) {
   const open = new Set([...container.querySelectorAll("details[open]")].map((details) =>
     details.closest(".sale-card").id));
@@ -505,10 +523,8 @@ function renderSaleCards(container, sales, showSeller, refresh) {
     }
 
     const actions = element("div", undefined, "actions sale-card-actions");
-    const receipt = element("a", "Ver comprobante", "button-link secondary");
-    receipt.href = "/api/ventas/" + sale.id + "/comprobante";
-    receipt.target = "_blank";
-    receipt.rel = "noopener";
+    const receipt = action("Ver comprobante", () => previewReceipt(sale), "secondary");
+    receipt.setAttribute("aria-haspopup", "dialog");
     if (!sale.received) {
       const qr = action("Mostrar QR", async () => {
         qr.disabled = true;
