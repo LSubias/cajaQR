@@ -747,3 +747,15 @@ if (goBack) {
     }
   });
 }
+
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const status = byId("transfer-copy-status");
+    try {
+      await navigator.clipboard.writeText(button.dataset.copy);
+      status.textContent = "Copiado.";
+    } catch {
+      status.textContent = "Seleccioná y copiá el dato manualmente.";
+    }
+  });
+}

@@ -51,3 +51,5 @@ El administrador edita el stock y ve todas las ventas. Los vendedores consultan 
 5. Después de desplegar, probá el login, una venta con QR, la subida de una imagen de prueba desde otro dispositivo y la entrega desde Caja.
 
 La instalación remota arranca con sus propios usuarios, catálogo y ventas. Los datos de prueba guardados en el SQLite local quedan en esa computadora.
+
+Para mostrar el alias receptor junto al importe en el QR, configurá `CAJA_TRANSFER_ALIAS` con el alias verificado del comercio. El botón de Mercado Pago abre su sitio en otra pestaña y el comprador completa la transferencia desde su cuenta.

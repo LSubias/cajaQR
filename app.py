@@ -482,6 +482,7 @@ def buyer(token):
             return Response(status=303, headers={"Location": url_for("buyer", token=token)})
     return render_template("buyer.html", sale=sale, items=json.loads(sale["items"]),
                            upload_limit=4 if deployed else 6,
+                           transfer_alias=os.environ.get("CAJA_TRANSFER_ALIAS", "").strip(),
                            token=token, error=error), 400 if error else 200
 
 

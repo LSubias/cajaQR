@@ -17,6 +17,22 @@
     {% endfor %}
     <div class="total"><span>Total a transferir</span><strong>{{ sale.total|money }}</strong></div>
   </section>
+  {% if not sale.received %}
+  <section class="panel stack sales">
+    <h2>Transferir con Mercado Pago</h2>
+    {% if transfer_alias %}
+    <div class="line"><span>Alias de destino: <strong>{{ transfer_alias }}</strong></span>
+      <button type="button" class="secondary" data-copy="{{ transfer_alias }}">Copiar alias</button>
+    </div>
+    {% endif %}
+    <div class="actions">
+      <button type="button" class="secondary" data-copy="{{ '%d,%02d'|format(sale.total // 100, sale.total % 100) }}">Copiar importe</button>
+      <a class="button-link secondary" href="https://www.mercadopago.com.ar/" target="_blank" rel="noopener noreferrer">Abrir Mercado Pago ↗</a>
+    </div>
+    <small>En Mercado Pago, elegí Transferir. Después volvé acá para subir el comprobante.</small>
+    <p id="transfer-copy-status" role="status"></p>
+  </section>
+  {% endif %}
   <section class="panel stack sales">
     {% if sale.received %}
     <h2>Comprobante recibido</h2>
