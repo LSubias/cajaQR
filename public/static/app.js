@@ -468,7 +468,7 @@ function renderSalesReports(verified) {
   }
 }
 
-function previewReceipt(sale) {
+function previewReceipt(sale, payment) {
   const dialog = byId("receipt-preview");
   const image = byId("receipt-image");
   const feedback = byId("receipt-feedback");
@@ -482,8 +482,47 @@ function previewReceipt(sale) {
   image.onerror = () => {
     feedback.textContent = "No se pudo cargar el comprobante. Cerrá y volvé a abrirlo para reintentar.";
   };
-  image.src = "/api/ventas/" + sale.id + "/comprobante";
+  image.src = "/api/ventas/" + sale.id + (payment ? "/pagos/" + payment.id : "") + "/comprobante";
   dialog.showModal();
+}
+
+function partialPaymentList(sale, update) {
+  const list = element("div", undefined, "stack partial-payments");
+  for (const [index, payment] of sale.payments.entries()) {
+    const row = element("div", undefined, "stack partial-payment");
+    const heading = element("div", undefined, "line");
+    const state = {pending: "Por verificar", verified: "Verificado", rejected: "Rechazado"}[payment.status];
+    heading.append(element("strong", "Pago " + (index + 1) + " · " + money(payment.amount)),
+      element("span", state));
+    row.append(heading);
+    const buttons = element("div", undefined, "actions");
+    const receipt = addIcon(action("Ver comprobante", () => previewReceipt(sale, payment), "secondary"), "receipt");
+    receipt.setAttribute("aria-haspopup", "dialog");
+    buttons.append(receipt);
+    if (payment.status === "pending") {
+      const form = element("form", undefined, "stack");
+      const label = element("label", "Importe acreditado");
+      const amount = element("input");
+      amount.inputMode = "decimal";
+      amount.required = true;
+      amount.value = (payment.amount / 100).toFixed(2).replace(".", ",");
+      label.append(amount);
+      const verify = addIcon(element("button", "Verificar parcial"), "check");
+      const reject = action("Rechazar comprobante", () =>
+        update("pagos/" + payment.id + "/rechazar", reject, "Comprobante rechazado."), "secondary");
+      buttons.append(verify, reject);
+      form.append(label, buttons);
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        update("pagos/" + payment.id + "/verificar", verify, "Pago parcial verificado.", {amount: amount.value.trim()});
+      });
+      row.append(form);
+    } else {
+      row.append(buttons);
+    }
+    list.append(row);
+  }
+  return list;
 }
 
 function renderSaleCards(container, sales, showSeller, refresh) {
@@ -497,6 +536,7 @@ function renderSaleCards(container, sales, showSeller, refresh) {
     const heading = element("div", undefined, "sale-card-heading");
     const title = element("div");
     title.append(element("h3", "Venta #" + sale.id));
+    if (!sale.items.length) title.append(element("small", "Cobro por importe"));
     if (showSeller) title.append(element("small", sale.seller || "Sin asignar"));
     heading.append(title, element("strong", money(sale.total), "sale-amount"));
     const states = element("div", undefined, "sale-states");
@@ -509,10 +549,10 @@ function renderSaleCards(container, sales, showSeller, refresh) {
     );
     card.append(heading, states);
 
-    async function update(endpoint, button, message) {
+    async function update(endpoint, button, message, data = {}) {
       button.disabled = true;
       try {
-        await post("/api/ventas/" + sale.id + "/" + endpoint, {});
+        await post("/api/ventas/" + sale.id + "/" + endpoint, data);
         await refresh();
         report(message);
       } catch (error) {
@@ -525,7 +565,7 @@ function renderSaleCards(container, sales, showSeller, refresh) {
     const actions = element("div", undefined, "actions sale-card-actions");
     const receipt = action("Ver comprobante", () => previewReceipt(sale), "secondary");
     receipt.setAttribute("aria-haspopup", "dialog");
-    if (!sale.received) {
+    if ((!sale.received && !sale.partial) || (sale.partial && !sale.verified)) {
       const qr = action("Mostrar QR", async () => {
         qr.disabled = true;
         try {
@@ -537,7 +577,8 @@ function renderSaleCards(container, sales, showSeller, refresh) {
         }
       });
       actions.append(addIcon(qr, "qr"));
-    } else {
+    }
+    if (sale.received && !sale.partial) {
       actions.append(addIcon(receipt, "receipt"));
       if (!sale.delivered) {
         const deliver = action("Entregar", () => update("entregar", deliver, "Entrega registrada. Stock actualizado."));
@@ -548,7 +589,18 @@ function renderSaleCards(container, sales, showSeller, refresh) {
         actions.append(addIcon(verify, "check"));
       }
     }
-    card.append(actions);
+    if (sale.partial) {
+      const balance = sale.total - sale.paid;
+      const totals = element("div", undefined, "line");
+      totals.append(element("span", "Verificado " + money(sale.paid)),
+        element("strong", "Saldo " + money(balance)));
+      card.append(totals, partialPaymentList(sale, update));
+      if (sale.verified && !sale.delivered) {
+        const deliver = action("Entregar", () => update("entregar", deliver, "Entrega registrada. Stock actualizado."));
+        actions.append(addIcon(deliver, "box"));
+      }
+    }
+    if (actions.childElementCount) card.append(actions);
 
     const details = element("details", undefined, "sale-card-details");
     details.open = open.has(card.id);
@@ -558,7 +610,7 @@ function renderSaleCards(container, sales, showSeller, refresh) {
     const buyerLink = element("a", "Enlace para el celular");
     buyerLink.href = sale.link;
     body.append(saleBreakdown(sale), link, buyerLink);
-    if (!sale.verified) {
+    if (!sale.verified && !sale.paid) {
       const confirmation = element("div", undefined, "stack sale-confirmation");
       confirmation.hidden = true;
       const cancel = action("Cancelar venta", () => {
@@ -717,7 +769,10 @@ async function registerPage() {
     creating = true;
     renderCart();
     try {
-      const sale = await post("/api/ventas", Array.from(cart, ([id, quantity]) => ({ id, quantity })));
+      const sale = await post("/api/ventas", {
+        items: Array.from(cart, ([id, quantity]) => ({ id, quantity })),
+        partial: byId("cart-partial").checked
+      });
       showQr(sale);
       cart.clear();
       report("QR generado para la venta #" + sale.id + ".");
@@ -726,6 +781,32 @@ async function registerPage() {
       getProducts().then((latest) => { products = latest; renderCart(); }).catch(report);
     } finally {
       creating = false;
+      renderCart();
+    }
+  });
+
+  const amountForm = byId("amount-sale");
+  const amountButton = addIcon(amountForm.querySelector("button"), "qr");
+  amountForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (creating) return;
+    creating = true;
+    amountButton.disabled = true;
+    create.disabled = true;
+    try {
+      const fields = new FormData(amountForm);
+      const sale = await post("/api/ventas", {
+        amount: fields.get("amount").trim(),
+        partial: fields.has("partial")
+      });
+      amountForm.reset();
+      showQr(sale);
+      report("QR generado para la venta #" + sale.id + ".");
+    } catch (error) {
+      report(error);
+    } finally {
+      creating = false;
+      amountButton.disabled = false;
       renderCart();
     }
   });

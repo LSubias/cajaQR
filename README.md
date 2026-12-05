@@ -53,3 +53,9 @@ El administrador edita el stock y ve todas las ventas. Los vendedores consultan 
 La instalación remota arranca con sus propios usuarios, catálogo y ventas. Los datos de prueba guardados en el SQLite local quedan en esa computadora.
 
 Para mostrar el alias receptor junto al importe en el QR, configurá `CAJA_TRANSFER_ALIAS` con el alias verificado del comercio. El botón intenta abrir la app de Mercado Pago. Si el dispositivo no admite el enlace, el comprador puede abrir la app manualmente y pegar los datos.
+
+## Cobros por importe y pagos parciales
+
+En Caja, **Cobro por importe** permite generar una venta sin productos. Se puede activar **Permitir pagos parciales** para cobros por importe y carritos. Cada comprador puede usar el mismo QR para cargar su parte. La lectura de imágenes se realiza en el navegador con Tesseract.js y propone un monto si identifica un único importe en pesos. El vendedor contrasta y confirma cada importe acreditado. Solo los importes verificados restan del saldo, y al cubrirlo la venta queda con el pago completo. El registro de entrega sigue siendo una acción independiente.
+
+En PostgreSQL, aplicar primero la migración [de pagos parciales](supabase/partial-payments.sql). SQLite aplica los cambios al iniciar. Los comprobantes parciales siguen en la base de datos y solo están visibles para usuarios de Caja QR autorizados a ver la venta.

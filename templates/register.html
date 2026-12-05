@@ -14,9 +14,16 @@
         <h2>Carrito</h2>
         <div id="cart"></div>
         <div class="total"><span>Total</span><strong id="total">$0,00</strong></div>
+        <label class="partial-toggle"><input type="checkbox" id="cart-partial"> Permitir pagos parciales</label>
         <button id="create" disabled>Generar QR</button>
       </section>
       <section id="qr" class="panel stack" aria-label="Venta generada" hidden></section>
+      <form id="amount-sale" class="panel stack">
+        <h2>Cobro por importe</h2>
+        <label>Importe en pesos <input name="amount" inputmode="decimal" placeholder="Ej. 1500,50" required></label>
+        <label class="partial-toggle"><input type="checkbox" name="partial"> Permitir pagos parciales</label>
+        <button>Generar QR por importe</button>
+      </form>
     </div>
   </div>
 </main>

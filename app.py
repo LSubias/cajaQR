@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import os
@@ -87,12 +88,19 @@ def db():
                 verified INTEGER NOT NULL DEFAULT 0,
                 canceled INTEGER NOT NULL DEFAULT 0, seller TEXT, sold_on TEXT
             );
+            CREATE TABLE IF NOT EXISTS sale_payments (
+                id INTEGER PRIMARY KEY, sale_id INTEGER NOT NULL REFERENCES sales(id),
+                amount INTEGER NOT NULL CHECK(amount > 0), receipt BLOB NOT NULL,
+                fingerprint TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK(status IN ('pending', 'verified', 'rejected')),
+                UNIQUE(sale_id, fingerprint)
+            );
         """)
         columns = {row["name"] for row in g.db.execute("PRAGMA table_info(products)")}
         if not {"size", "image", "category"} <= columns:
             migrate_products(g.db)
         sales_columns = {row["name"] for row in g.db.execute("PRAGMA table_info(sales)")}
-        migrations = {"canceled": "INTEGER NOT NULL DEFAULT 0", "seller": "TEXT", "sold_on": "TEXT"}
+        migrations = {"canceled": "INTEGER NOT NULL DEFAULT 0", "seller": "TEXT", "sold_on": "TEXT", "partial": "INTEGER NOT NULL DEFAULT 0"}
         if migrations.keys() - sales_columns:
             with g.db as connection:
                 connection.execute("BEGIN IMMEDIATE")
@@ -165,7 +173,7 @@ def protect_register():
     g.user = db().execute("SELECT username, role FROM users WHERE username = ?", (username,)).fetchone() if username else None
     if request.endpoint in {"register", "inventory", "sales_page", "sales_summary"} and g.user is None:
         return redirect(url_for("login"))
-    if request.endpoint in {"sales", "update_sale", "register_receipt", "products", "sale_qr", "employees", "categories"} and g.user is None:
+    if request.endpoint in {"sales", "update_sale", "register_receipt", "products", "sale_qr", "employees", "categories", "review_payment", "partial_receipt"} and g.user is None:
         return "Iniciá sesión.", 401
 
 
@@ -335,19 +343,62 @@ def employees():
     return jsonify([row["username"] for row in db().execute("SELECT username FROM users ORDER BY username")])
 
 
+def payment_details(connection, sale_id):
+    return [dict(row) for row in connection.execute("""
+        SELECT id, amount, status FROM sale_payments WHERE sale_id = ? ORDER BY id
+    """, (sale_id,))]
+
+
+def paid_amount(payments):
+    return sum(payment["amount"] for payment in payments if payment["status"] == "verified")
+
+
 @app.route("/api/ventas", methods=["GET", "POST"])
 def sales():
     connection = db()
     if request.method == "GET":
         rows = connection.execute("""
-            SELECT id, token, total, receipt IS NOT NULL AS received, delivered, verified, items, seller, sold_on
+            SELECT id, token, total, receipt IS NOT NULL AS received, delivered, verified, items, seller, sold_on, partial
             FROM sales WHERE canceled = 0 AND (? OR seller = ?) ORDER BY id DESC
         """, (g.user["role"] == "admin", g.user["username"])).fetchall()
-        return jsonify([{key: row[key] for key in row.keys() if key != "token"} | {"items": json.loads(row["items"]), "link": public_url + url_for("buyer", token=row["token"])} for row in rows])
+        payments_by_sale = {}
+        if any(row["partial"] for row in rows):
+            for row in connection.execute("""
+                SELECT sale_payments.sale_id, sale_payments.id, amount, status
+                FROM sale_payments JOIN sales ON sales.id = sale_payments.sale_id
+                WHERE sales.canceled = 0 AND (? OR sales.seller = ?)
+                ORDER BY sale_payments.id
+            """, (g.user["role"] == "admin", g.user["username"])):
+                payment = dict(row)
+                payments_by_sale.setdefault(payment.pop("sale_id"), []).append(payment)
+        results = []
+        for row in rows:
+            sale = dict(row)
+            sale["items"] = json.loads(sale["items"])
+            sale["link"] = public_url + url_for("buyer", token=sale.pop("token"))
+            if sale["partial"]:
+                sale["payments"] = payments_by_sale.get(sale["id"], [])
+                sale["paid"] = paid_amount(sale["payments"])
+                sale["received"] = any(payment["status"] != "rejected" for payment in sale["payments"])
+            results.append(sale)
+        return jsonify(results)
     check_csrf()
-    raw = request.get_json(silent=True)
-    if not isinstance(raw, list) or not 1 <= len(raw) <= 50:
-        abort(400, "Cargá entre 1 y 50 ítems.")
+    payload = request.get_json(silent=True)
+    partial = False
+    amount = None
+    raw = payload
+    if isinstance(payload, dict):
+        raw = payload.get("items", [])
+        partial = payload.get("partial", False)
+        if type(partial) is not bool:
+            abort(400, "Modo de cobro inválido.")
+        if "amount" in payload:
+            try:
+                amount = price_in_cents(payload["amount"])
+            except (AttributeError, TypeError, ValueError, InvalidOperation):
+                abort(400, "Ingresá un importe válido.")
+    if not isinstance(raw, list) or len(raw) > 50 or (bool(raw) == (amount is not None)):
+        abort(400, "Cargá entre 1 y 50 ítems o ingresá un importe sin productos.")
     quantities = {}
     for item in raw:
         if not isinstance(item, dict):
@@ -364,12 +415,12 @@ def sales():
         items.append({"product_id": product_id, "name": product["name"], "size": product["size"],
                       "quantity": quantity, "unit": product["unit"], "category": product["category"]})
     token = secrets.token_urlsafe(24)
-    total = sum(item["quantity"] * item["unit"] for item in items)
+    total = amount if amount is not None else sum(item["quantity"] * item["unit"] for item in items)
     with connection:
         sale_id = connection.execute(
-            "INSERT INTO sales(token, items, total, seller, sold_on) VALUES (?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO sales(token, items, total, seller, sold_on, partial) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
             (token, json.dumps(items), total, g.user["username"],
-             datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date().isoformat()),
+             datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date().isoformat(), int(partial)),
         ).fetchone()["id"]
         payload = qr_payload(sale_id, token, items, total)
     return jsonify(payload), 201
@@ -386,13 +437,13 @@ def qr_payload(sale_id, token, items, total):
 @app.get("/api/ventas/<int:sale_id>/qr")
 def sale_qr(sale_id):
     sale = db().execute("""
-        SELECT token, items, total, seller, receipt IS NOT NULL AS received
+        SELECT token, items, total, seller, partial, verified, receipt IS NOT NULL AS received
         FROM sales WHERE id = ? AND canceled = 0
     """, (sale_id,)).fetchone()
     if sale is None or not owns_sale(sale["seller"]):
         abort(404, "No encontramos esa venta.")
-    if sale["received"]:
-        abort(409, "La venta ya tiene comprobante.")
+    if sale["verified"] or (sale["received"] and not sale["partial"]):
+        abort(409, "La venta ya no admite nuevos comprobantes.")
     return jsonify(qr_payload(sale_id, sale["token"], json.loads(sale["items"]), sale["total"]))
 
 
@@ -404,7 +455,7 @@ def update_sale(sale_id, action):
     with db() as connection:
         lock_writes(connection, "products", "sales")
         sale = connection.execute(
-            """SELECT items, delivered, verified, canceled, seller, receipt IS NOT NULL AS received
+            """SELECT items, delivered, verified, canceled, seller, partial, receipt IS NOT NULL AS received
                FROM sales WHERE id = ?""", (sale_id,)
         ).fetchone()
         if sale is None or not owns_sale(sale["seller"]):
@@ -412,8 +463,8 @@ def update_sale(sale_id, action):
         if action == "cancelar":
             if sale["canceled"]:
                 return "", 204
-            if sale["verified"]:
-                abort(409, "El pago de esta venta ya está verificado.")
+            if sale["verified"] or (sale["partial"] and paid_amount(payment_details(connection, sale_id))):
+                abort(409, "La venta ya tiene pagos verificados.")
             if sale["delivered"]:
                 for item in json.loads(sale["items"]):
                     changed = connection.execute(
@@ -426,7 +477,10 @@ def update_sale(sale_id, action):
             return "", 204
         if sale["canceled"]:
             abort(410, "Esta venta fue cancelada.")
-        if not sale["received"]:
+        if sale["partial"]:
+            if action == "verificar" or not sale["verified"]:
+                abort(409, "Confirmá los pagos parciales hasta cubrir el total.")
+        elif not sale["received"]:
             abort(409, "La venta todavía no tiene comprobante.")
         if action == "verificar":
             connection.execute("UPDATE sales SET verified = 1 WHERE id = ?", (sale_id,))
@@ -442,9 +496,59 @@ def update_sale(sale_id, action):
     return "", 204
 
 
+@app.post("/api/ventas/<int:sale_id>/pagos/<int:payment_id>/<decision>")
+def review_payment(sale_id, payment_id, decision):
+    check_csrf()
+    if decision not in {"verificar", "rechazar"}:
+        abort(404)
+    with db() as connection:
+        lock_writes(connection, "sales", "sale_payments")
+        sale = connection.execute("""
+            SELECT seller, total, partial FROM sales WHERE id = ? AND canceled = 0
+        """, (sale_id,)).fetchone()
+        if not sale or not sale["partial"] or not owns_sale(sale["seller"]):
+            abort(404)
+        payments = payment_details(connection, sale_id)
+        payment = next((item for item in payments if item["id"] == payment_id), None)
+        if not payment:
+            abort(404)
+        target = "verified" if decision == "verificar" else "rejected"
+        if payment["status"] == target:
+            return "", 204
+        if payment["status"] != "pending":
+            abort(409, "Ese comprobante ya fue revisado.")
+        amount = payment["amount"]
+        if target == "verified":
+            data = request.get_json(silent=True)
+            try:
+                amount = price_in_cents(data["amount"])
+            except (AttributeError, KeyError, TypeError, ValueError, InvalidOperation):
+                abort(400, "Ingresá el importe acreditado.")
+            confirmed = paid_amount(payments) + amount
+            if confirmed > sale["total"]:
+                abort(409, "El importe supera el saldo pendiente.")
+            if confirmed == sale["total"]:
+                connection.execute("UPDATE sales SET verified = 1 WHERE id = ?", (sale_id,))
+        connection.execute("UPDATE sale_payments SET amount = ?, status = ? WHERE id = ?",
+                           (amount, target, payment_id))
+    return "", 204
+
+
+@app.get("/api/ventas/<int:sale_id>/pagos/<int:payment_id>/comprobante")
+def partial_receipt(sale_id, payment_id):
+    row = db().execute("""
+        SELECT sales.seller, sale_payments.receipt FROM sale_payments
+        JOIN sales ON sales.id = sale_payments.sale_id
+        WHERE sales.id = ? AND sales.canceled = 0 AND sale_payments.id = ?
+    """, (sale_id, payment_id)).fetchone()
+    if not row or not owns_sale(row["seller"]):
+        abort(404)
+    return Response(row["receipt"], mimetype="image/jpeg")
+
+
 def find_sale(token):
     sale = db().execute(
-        "SELECT id, items, total, canceled, receipt IS NOT NULL AS received FROM sales WHERE token = ?", (token,)
+        "SELECT id, items, total, canceled, partial, verified, receipt IS NOT NULL AS received FROM sales WHERE token = ?", (token,)
     ).fetchone()
     if sale is None:
         abort(404, "No encontramos esa venta.")
@@ -457,12 +561,23 @@ def find_sale(token):
 def buyer(token):
     sale = find_sale(token)
     error = None
+    payments = payment_details(db(), sale["id"]) if sale["partial"] else []
+    balance = sale["total"] - paid_amount(payments)
     if request.method == "POST":
         check_csrf()
-        if sale["received"]:
+        if sale["verified"] or (sale["received"] and not sale["partial"]):
             return Response(status=303, headers={"Location": url_for("buyer", token=token)})
         upload = request.files.get("receipt")
+        if sale["partial"]:
+            try:
+                amount = price_in_cents(request.form.get("amount", ""))
+                if amount > balance:
+                    raise ValueError
+            except (ValueError, InvalidOperation):
+                error = "Ingresá el importe transferido hasta el saldo pendiente."
         try:
+            if error:
+                raise ValueError
             if upload is None:
                 raise ValueError
             with Image.open(upload.stream, formats=["JPEG", "PNG", "WEBP"]) as source:
@@ -474,16 +589,30 @@ def buyer(token):
                     image.save(output, "JPEG", quality=90)
                     receipt = output.getvalue()
         except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-            error = "Elegí una captura JPG, PNG o WebP válida."
+            error = error or "Elegí una captura JPG, PNG o WebP válida."
         else:
             with db() as connection:
-                connection.execute("UPDATE sales SET receipt = ? WHERE id = ? AND receipt IS NULL AND canceled = 0",
-                                   (receipt, sale["id"]))
-            return Response(status=303, headers={"Location": url_for("buyer", token=token)})
+                if sale["partial"]:
+                    lock_writes(connection, "sales", "sale_payments")
+                    current = find_sale(token)
+                    remaining = current["total"] - paid_amount(payment_details(connection, sale["id"]))
+                    if amount > remaining:
+                        abort(409, "El saldo cambió. Volvé a abrir la venta antes de enviar la captura.")
+                    fingerprint = hashlib.sha256(receipt).hexdigest()
+                    connection.execute("""
+                        INSERT INTO sale_payments(sale_id, amount, receipt, fingerprint) VALUES (?, ?, ?, ?)
+                        ON CONFLICT(sale_id, fingerprint) DO NOTHING
+                    """, (sale["id"], amount, receipt, fingerprint))
+                else:
+                    connection.execute("UPDATE sales SET receipt = ? WHERE id = ? AND receipt IS NULL AND canceled = 0",
+                                       (receipt, sale["id"]))
+            return redirect(url_for("buyer", token=token, enviado=1) if sale["partial"]
+                            else url_for("buyer", token=token), code=303)
     return render_template("buyer.html", sale=sale, items=json.loads(sale["items"]),
                            upload_limit=4 if deployed else 6,
                            transfer_alias=os.environ.get("CAJA_TRANSFER_ALIAS", "").strip(),
-                           token=token, error=error), 400 if error else 200
+                           token=token, error=error, balance=balance, paid=sale["total"] - balance,
+                           upload_sent=request.args.get("enviado") == "1"), 400 if error else 200
 
 
 def receipt_for(sale_id):

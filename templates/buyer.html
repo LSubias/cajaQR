@@ -11,13 +11,18 @@
 <main class="narrow">
   <span id="back-message" role="status"></span>
   <h1>Venta #{{ sale.id }}</h1>
+  {% set can_upload = balance > 0 if sale.partial else not sale.received %}
   <section class="panel stack">
     {% for item in items %}
     <div class="line"><span>{{ item.quantity }} × {{ item.name }}{% if item.size %} · Talle {{ item.size }}{% endif %}</span><strong>{{ (item.quantity * item.unit)|money }}</strong></div>
     {% endfor %}
-    <div class="total"><span>Total a transferir</span><strong>{{ sale.total|money }}</strong></div>
+    <div class="total"><span>{{ "Total de la venta" if sale.partial else "Total a transferir" }}</span><strong>{{ sale.total|money }}</strong></div>
+    {% if sale.partial %}
+    <div class="line"><span>Transferencias verificadas</span><strong>{{ paid|money }}</strong></div>
+    <div class="total"><span>Saldo pendiente</span><strong>{{ balance|money }}</strong></div>
+    {% endif %}
   </section>
-  {% if not sale.received %}
+  {% if can_upload %}
   <section class="panel stack sales">
     <h2>Transferir con Mercado Pago</h2>
     {% if transfer_alias %}
@@ -26,7 +31,7 @@
     </div>
     {% endif %}
     <div class="actions">
-      <button type="button" class="secondary" data-copy="{{ '%d,%02d'|format(sale.total // 100, sale.total % 100) }}">Copiar importe</button>
+      <button type="button" class="secondary" data-copy="{{ '%d,%02d'|format(balance // 100, balance % 100) }}">{{ "Copiar saldo" if sale.partial else "Copiar importe" }}</button>
       <a class="button-link secondary" href="mercadopago://home">Abrir app de Mercado Pago ↗</a>
     </div>
     <small>Si el botón no abre la app, abrí Mercado Pago desde el celular. Elegí Transferir y volvé acá para subir el comprobante.</small>
@@ -34,16 +39,27 @@
   </section>
   {% endif %}
   <section class="panel stack sales">
-    {% if sale.received %}
+    {% if sale.partial and not can_upload %}
+    <h2>Pago completo</h2>
+    {% elif sale.received %}
     <h2>Comprobante recibido</h2>
     <img class="receipt" src="{{ url_for('buyer_receipt', token=token) }}" alt="Captura de tu transferencia">
     {% else %}
     <h2>Comprobante de transferencia</h2>
+    {% if upload_sent %}<p class="success" role="status">Comprobante enviado. El importe se descontará cuando la caja lo verifique.</p>{% endif %}
     <form method="post" enctype="multipart/form-data" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>Elegí la captura después de transferir
         <input type="file" name="receipt" accept="image/jpeg,image/png,image/webp" required>
       </label>
+      {% if sale.partial %}
+      <label>Importe que transferiste
+        <input id="partial-amount" name="amount" inputmode="decimal" required
+          data-balance="{{ balance }}" value="{{ request.form.get('amount', '') }}">
+      </label>
+      <small id="ocr-status" role="status">Podés corregir el importe si la lectura de la captura falla.</small>
+      <script type="module" src="{{ url_for('static', filename='ocr/receipt-ocr.js') }}"></script>
+      {% endif %}
       <small>JPG, PNG o WebP. Hasta {{ upload_limit }} MB.</small>
       {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
       <button>Subir comprobante</button>
