@@ -52,4 +52,4 @@ El administrador edita el stock y ve todas las ventas. Los vendedores consultan 
 
 La instalación remota arranca con sus propios usuarios, catálogo y ventas. Los datos de prueba guardados en el SQLite local quedan en esa computadora.
 
-Para mostrar el alias receptor junto al importe en el QR, configurá `CAJA_TRANSFER_ALIAS` con el alias verificado del comercio. El botón de Mercado Pago abre su sitio en otra pestaña y el comprador completa la transferencia desde su cuenta.
+Para mostrar el alias receptor junto al importe en el QR, configurá `CAJA_TRANSFER_ALIAS` con el alias verificado del comercio. El botón intenta abrir la app de Mercado Pago. Si el dispositivo no admite el enlace, el comprador puede abrir la app manualmente y pegar los datos.

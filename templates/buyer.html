@@ -27,9 +27,9 @@
     {% endif %}
     <div class="actions">
       <button type="button" class="secondary" data-copy="{{ '%d,%02d'|format(sale.total // 100, sale.total % 100) }}">Copiar importe</button>
-      <a class="button-link secondary" href="https://www.mercadopago.com.ar/" target="_blank" rel="noopener noreferrer">Abrir Mercado Pago ↗</a>
+      <a class="button-link secondary" href="mercadopago://home">Abrir app de Mercado Pago ↗</a>
     </div>
-    <small>En Mercado Pago, elegí Transferir. Después volvé acá para subir el comprobante.</small>
+    <small>Si el botón no abre la app, abrí Mercado Pago desde el celular. Elegí Transferir y volvé acá para subir el comprobante.</small>
     <p id="transfer-copy-status" role="status"></p>
   </section>
   {% endif %}
