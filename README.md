@@ -59,3 +59,7 @@ Para mostrar el alias receptor junto al importe en el QR, configurá `CAJA_TRANS
 En Caja, **Cobro por importe** permite generar una venta sin productos. Se puede activar **Permitir pagos parciales** para cobros por importe y carritos. Cada comprador puede usar el mismo QR para cargar su parte. La lectura de imágenes se realiza en el navegador con Tesseract.js y propone un monto si identifica un único importe en pesos. El vendedor contrasta y confirma cada importe acreditado. Solo los importes verificados restan del saldo, y al cubrirlo la venta queda con el pago completo. El registro de entrega sigue siendo una acción independiente.
 
 En PostgreSQL, aplicar primero la migración [de pagos parciales](supabase/partial-payments.sql). SQLite aplica los cambios al iniciar. Los comprobantes parciales siguen en la base de datos y solo están visibles para usuarios de Caja QR autorizados a ver la venta.
+
+## Configuración inicial
+
+Al entrar por primera vez a Caja con una cuenta de administrador, se abre **Configuración**. Desde ahí se puede definir el rubro, crear hasta 10 categorías con un ícono y cargar el inventario inicial. Después de guardar el rubro, Caja abre normalmente y la configuración queda disponible en el menú. En PostgreSQL, aplicar [la migración de configuración](supabase/store-setup.sql) antes de desplegar.

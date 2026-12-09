@@ -21,6 +21,7 @@
       <a href="/stock" {% if request.endpoint == 'inventory' %}aria-current="page"{% endif %}>Stock</a>
       <a href="/ventas" {% if request.endpoint == 'sales_page' %}aria-current="page"{% endif %}>Ventas</a>
       {% if g.user.role == 'admin' %}
+      <a href="{{ url_for('setup') }}" {% if request.endpoint == 'setup' %}aria-current="page"{% endif %}>Configuración</a>
       <a href="{{ url_for('sales_summary') }}" {% if request.endpoint == 'sales_summary' %}aria-current="page"{% endif %}>Resumen</a>
       {% endif %}
     </nav>

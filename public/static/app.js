@@ -11,6 +11,11 @@ function element(tag, content, className) {
 }
 
 const iconPaths = {
+  shirt: "m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0z",
+  cup: "M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M17 9h2a2 2 0 0 1 0 4h-2 M3 22h16",
+  shoe: "M3 14h5l2-6 4 5 6 2a2 2 0 0 1 1 2v3H3z",
+  bag: "M5 8h14l2 13H3z M9 9V6a3 3 0 0 1 6 0v3",
+  sparkle: "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z",
   qr: "M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 15h3v3h3 M15 21h3 M21 15v1 M21 21v.01",
   receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6",
   check: "m5 12 4 4L19 6",
@@ -47,6 +52,9 @@ function productLabel(product) {
     photo.alt = "";
     photo.loading = "lazy";
     label.append(photo);
+  } else {
+    const icon = Object.hasOwn(iconPaths, product.category_icon) ? product.category_icon : "box";
+    label.append(addIcon(element("span", undefined, "product-pictogram"), icon));
   }
   label.append(element("strong", product.name));
   return label;
@@ -227,8 +235,10 @@ async function stockPage() {
   async function loadCategories(value = "") {
     categories = await api("/api/categorias");
     if (!form) return;
+    byId("category-count").textContent = categories.length + " de 10 categorías";
+    categoryForm.querySelector("button").disabled = categories.length >= 10;
     const options = ["", ...categories].map((name) => {
-      const option = element("option", name || "Sin categoría");
+      const option = element("option", name || (fields.category.required ? "Elegí una categoría" : "Sin categoría"));
       option.value = name;
       return option;
     });
@@ -242,7 +252,7 @@ async function stockPage() {
       const button = categoryForm.querySelector("button");
       button.disabled = true;
       try {
-        const added = await post("/api/categorias", { name: categoryForm.elements.categoryName.value });
+        const added = await post("/api/categorias", { name: categoryForm.elements.categoryName.value, icon: categoryForm.elements.icon.value });
         await loadCategories(added.name);
         renderFilters();
         categoryForm.reset();
@@ -250,7 +260,7 @@ async function stockPage() {
       } catch (error) {
         report(error);
       } finally {
-        button.disabled = false;
+        button.disabled = categories.length >= 10;
       }
     });
   }

@@ -75,7 +75,10 @@ def db():
                 unit INTEGER NOT NULL, stock INTEGER NOT NULL CHECK(stock >= 0)
             );
             CREATE TABLE IF NOT EXISTS categories (
-                name TEXT NOT NULL UNIQUE, normalized_name TEXT PRIMARY KEY
+                name TEXT NOT NULL UNIQUE, normalized_name TEXT PRIMARY KEY, icon TEXT NOT NULL DEFAULT 'box'
+            );
+            CREATE TABLE IF NOT EXISTS store_settings (
+                id INTEGER PRIMARY KEY CHECK(id = 1), industry TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS users (
                 username TEXT PRIMARY KEY, password_hash TEXT NOT NULL,
@@ -96,6 +99,11 @@ def db():
                 UNIQUE(sale_id, fingerprint)
             );
         """)
+        if "icon" not in {row["name"] for row in g.db.execute("PRAGMA table_info(categories)")}:
+            with g.db as connection:
+                lock_writes(connection, "categories")
+                if "icon" not in {row["name"] for row in connection.execute("PRAGMA table_info(categories)")}:
+                    connection.execute("ALTER TABLE categories ADD COLUMN icon TEXT NOT NULL DEFAULT 'box'")
         columns = {row["name"] for row in g.db.execute("PRAGMA table_info(products)")}
         if not {"size", "image", "category"} <= columns:
             migrate_products(g.db)
@@ -119,7 +127,7 @@ def migrate_products(connection):
             if column not in columns:
                 connection.execute(f"ALTER TABLE products ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
         if "category" not in columns:
-            connection.executemany("INSERT INTO categories VALUES (?, ?) ON CONFLICT DO NOTHING",
+            connection.executemany("INSERT INTO categories(name, normalized_name) VALUES (?, ?) ON CONFLICT DO NOTHING",
                                    [(name, name.casefold()) for name in set(DEMO_CATEGORIES.values())])
             connection.executemany("UPDATE products SET category = ? WHERE image = ?",
                                    [(name, image) for image, name in DEMO_CATEGORIES.items()])
@@ -171,7 +179,7 @@ def protect_register():
         abort(503, "Caja QR todavía no está configurada para el servidor.")
     username = session.get("username")
     g.user = db().execute("SELECT username, role FROM users WHERE username = ?", (username,)).fetchone() if username else None
-    if request.endpoint in {"register", "inventory", "sales_page", "sales_summary"} and g.user is None:
+    if request.endpoint in {"register", "inventory", "sales_page", "sales_summary", "setup"} and g.user is None:
         return redirect(url_for("login"))
     if request.endpoint in {"sales", "update_sale", "register_receipt", "products", "sale_qr", "employees", "categories", "review_payment", "partial_receipt"} and g.user is None:
         return "Iniciá sesión.", 401
@@ -241,9 +249,36 @@ def price_in_cents(value):
     return int(unit * 100)
 
 
+CATEGORY_ICONS = {"box": "Caja", "shirt": "Ropa", "cup": "Comidas y bebidas",
+                  "shoe": "Calzado", "bag": "Bolsa", "sparkle": "Servicios"}
+
+
+@app.route("/configuracion", methods=["GET", "POST"])
+def setup():
+    if g.user["role"] != "admin":
+        abort(403)
+    connection = db()
+    settings = connection.execute("SELECT industry FROM store_settings WHERE id = 1").fetchone()
+    industry = settings["industry"] if settings else ""
+    if request.method == "POST":
+        check_csrf()
+        industry = " ".join(request.form.get("industry", "").split())
+        if not 1 <= len(industry) <= 80:
+            return render_template("stock.html", setup=True, industry=industry,
+                                   error="Ingresá un rubro de hasta 80 caracteres.",
+                                   category_icons=CATEGORY_ICONS), 400
+        with connection:
+            connection.execute("""
+                INSERT INTO store_settings(id, industry) VALUES (1, ?)
+                ON CONFLICT(id) DO UPDATE SET industry = excluded.industry
+            """, (industry,))
+        return redirect(url_for("register"), code=303)
+    return render_template("stock.html", setup=True, industry=industry, category_icons=CATEGORY_ICONS)
+
+
 @app.get("/stock")
 def inventory():
-    return render_template("stock.html")
+    return render_template("stock.html", category_icons=CATEGORY_ICONS)
 
 
 @app.route("/api/categorias", methods=["GET", "POST"])
@@ -261,9 +296,16 @@ def categories():
     name = " ".join(name.split()) if isinstance(name, str) else ""
     if not 1 <= len(name) <= 48 or name.casefold() == "sin categoría":
         abort(400, "Ingresá un nombre de categoría de hasta 48 caracteres.")
+    icon = data.get("icon", "box") if isinstance(data, dict) else "box"
+    if not isinstance(icon, str) or icon not in CATEGORY_ICONS:
+        abort(400, "Elegí un ícono de la lista.")
     with connection:
-        created = connection.execute("INSERT INTO categories VALUES (?, ?) ON CONFLICT DO NOTHING",
-                                     (name, name.casefold())).rowcount
+        lock_writes(connection, "categories")
+        if connection.execute("SELECT COUNT(*) AS total FROM categories").fetchone()["total"] >= 10:
+            abort(409, "Ya hay 10 categorías. Usá una de las existentes.")
+        created = connection.execute("""
+            INSERT INTO categories(name, normalized_name, icon) VALUES (?, ?, ?) ON CONFLICT DO NOTHING
+        """, (name, name.casefold(), icon)).rowcount
         if not created:
             abort(409, "Ya existe una categoría con ese nombre.")
     return jsonify(name=name), 201
@@ -273,7 +315,11 @@ def categories():
 def products():
     connection = db()
     if request.method == "GET":
-        return jsonify([dict(row) for row in connection.execute("SELECT * FROM products ORDER BY name, id")])
+        return jsonify([dict(row) for row in connection.execute("""
+            SELECT products.*, categories.icon AS category_icon
+            FROM products LEFT JOIN categories ON categories.name = products.category
+            ORDER BY products.name, products.id
+        """)])
     if g.user["role"] != "admin":
         abort(403, "Solo el administrador puede editar el stock.")
     check_csrf()
@@ -321,6 +367,8 @@ def products():
 
 @app.get("/")
 def register():
+    if g.user["role"] == "admin" and not db().execute("SELECT 1 FROM store_settings WHERE id = 1").fetchone():
+        return redirect(url_for("setup"))
     return render_template("register.html")
 
 

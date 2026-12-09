@@ -304,3 +304,11 @@ button.with-icon { justify-content: center; }
 .partial-toggle input { width: 1rem; min-height: auto; accent-color: var(--accent); }
 .partial-payment { padding: .75rem; border: 1px solid var(--border); border-radius: .5rem; }
 .partial-payments:empty { display: none; }
+
+.product-pictogram { display: grid; place-items: center; width: 44px; height: 44px; border-radius: .5rem; background: var(--accent-soft); color: var(--accent-strong); flex: 0 0 auto; }
+.category-form select { min-height: 44px; border: 1px solid var(--control-border); border-radius: .5rem; padding: .5rem; background: var(--surface); color: var(--ink); }
+@media (max-width: 800px) {
+  .top { flex-wrap: wrap; }
+  .top nav { flex: 1 0 100%; order: 1; flex-wrap: wrap; }
+  .top nav ~ form { margin-inline-start: auto; }
+}
