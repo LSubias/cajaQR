@@ -194,12 +194,12 @@ summary { padding: .75rem 0; cursor: pointer; }
 
 .operator-name { color: var(--muted); font-weight: 600; }
 .dashboard-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; align-items: end; }
-.dashboard-header label { position: relative; }
-.dashboard-header label::after {
+.dashboard-header label, .category-form label:has(select) { position: relative; }
+.dashboard-header label::after, .category-form label:has(select)::after {
   content: "";
   position: absolute;
   inset-inline-end: 1rem;
-  bottom: 1.0625rem;
+  bottom: var(--select-arrow-offset, 1.0625rem);
   width: .4375rem;
   height: .4375rem;
   border: solid var(--muted);
@@ -207,7 +207,7 @@ summary { padding: .75rem 0; cursor: pointer; }
   transform: rotate(45deg);
   pointer-events: none;
 }
-.dashboard-header select {
+.dashboard-header select, .category-form select {
   appearance: none;
   min-height: 40px;
   border: 1px solid var(--control-border);
@@ -218,8 +218,8 @@ summary { padding: .75rem 0; cursor: pointer; }
   color: var(--ink);
 }
 @media (forced-colors: active) {
-  .dashboard-header select { appearance: auto; padding-inline-end: .75rem; }
-  .dashboard-header label::after { display: none; }
+  .dashboard-header select, .category-form select { appearance: auto; padding-inline-end: .75rem; }
+  .dashboard-header label::after, .category-form label:has(select)::after { display: none; }
 }
 .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: .75rem; }
 .report-table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
@@ -306,7 +306,8 @@ button.with-icon { justify-content: center; }
 .partial-payments:empty { display: none; }
 
 .product-pictogram { display: grid; place-items: center; width: 44px; height: 44px; border-radius: .5rem; background: var(--accent-soft); color: var(--accent-strong); flex: 0 0 auto; }
-.category-form select { min-height: 44px; border: 1px solid var(--control-border); border-radius: .5rem; padding: .5rem; background: var(--surface); color: var(--ink); }
+.category-form label:has(select) { --select-arrow-offset: 1.1875rem; }
+.category-form select { min-height: 44px; }
 @media (max-width: 800px) {
   .top { flex-wrap: wrap; }
   .top nav { flex: 1 0 100%; order: 1; flex-wrap: wrap; }
