@@ -150,10 +150,15 @@ function report(error) {
 }
 
 const industrySuggestions = [
-  [/consola|videojuego|juegos|gaming|gamer/, "device", ["Consolas", "Videojuegos", "Controles", "Accesorios"]],
-  [/tecnolog|electron|informat|comput|celular/, "device", ["Accesorios", "Computación", "Celulares", "Reparaciones"]],
-  [/indument|ropa|moda|calzado/, "shirt", ["Remeras", "Pantalones", "Abrigos", "Calzado"]],
-  [/gastro|restau|caf|bar|panad|comida/, "cup", ["Bebidas", "Entradas", "Platos principales", "Postres"]],
+  [/consola|video\s*juego|juegos|gaming|gamer/, "device", ["Consolas", "Videojuegos", "Controles", "Accesorios"]],
+  [/telefon|celular|smartphone/, "device", ["Celulares", "Fundas", "Protectores de pantalla", "Cargadores y cables", "Auriculares"]],
+  [/perfume|fragancia|perfumer/, "sparkle", ["Perfumes", "Body splash", "Muestras y decants", "Sets de regalo", "Aromas para el hogar"]],
+  [/bijou|joyer|bisuter/, "sparkle", ["Aros", "Collares", "Pulseras", "Anillos", "Accesorios para el pelo"]],
+  [/medias|ropa interior|lenceria|calcetin/, "shirt", ["Medias", "Boxers", "Bombachas", "Corpiños", "Conjuntos"]],
+  [/zapatill|calzado|sneaker/, "shoe", ["Zapatillas urbanas", "Zapatillas deportivas", "Calzado infantil", "Accesorios de calzado"]],
+  [/indument|ropa|moda/, "shirt", ["Remeras", "Pantalones", "Buzos", "Camperas", "Vestidos"]],
+  [/gastro|restau|caf|\bbar\b|panad|comida|rotiseria/, "cup", ["Bebidas", "Comidas", "Combos", "Postres", "Para llevar"]],
+  [/tecnolog|electron|informat|comput/, "device", ["Accesorios", "Computación", "Celulares", "Reparaciones"]],
   [/almacen|supermer|kiosco|despensa/, "bag", ["Bebidas", "Alimentos", "Limpieza", "Higiene"]],
   [/servicio|taller|estetica/, "sparkle", ["Servicios", "Repuestos", "Accesorios"]]
 ];

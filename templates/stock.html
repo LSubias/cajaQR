@@ -11,10 +11,19 @@
     <h2>Rubro de venta</h2>
     <form id="setup-form" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label>Rubro <input name="industry" list="industry-options" maxlength="80" value="{{ industry }}" placeholder="Ej. Indumentaria, gastronomía, servicios" required></label>
+      <label>Rubro <input name="industry" list="industry-options" maxlength="80" value="{{ industry }}" placeholder="Ej. Telefonía, indumentaria o perfumería" required></label>
       <datalist id="industry-options">
-        <option value="Tecnología"><option value="Consolas y juegos"><option value="Indumentaria"><option value="Gastronomía">
-        <option value="Servicios"><option value="Almacén">
+        <option value="Telefonía">
+        <option value="Indumentaria">
+        <option value="Perfumería">
+        <option value="Consolas y videojuegos">
+        <option value="Zapatillas">
+        <option value="Bijouterie">
+        <option value="Medias y ropa interior">
+        <option value="Comida">
+        <option value="Tecnología">
+        <option value="Servicios">
+        <option value="Almacén">
       </datalist>
       <button type="submit" name="action" value="save" class="secondary">Guardar rubro</button>
       {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
