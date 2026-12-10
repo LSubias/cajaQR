@@ -12,6 +12,7 @@ function element(tag, content, className) {
 
 const iconPaths = {
   shirt: "m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0z",
+  device: "M4 4h16v12H4z M2 20h20 M12 16v4",
   cup: "M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M17 9h2a2 2 0 0 1 0 4h-2 M3 22h16",
   shoe: "M3 14h5l2-6 4 5 6 2a2 2 0 0 1 1 2v3H3z",
   bag: "M5 8h14l2 13H3z M9 9V6a3 3 0 0 1 6 0v3",
@@ -148,6 +149,18 @@ function report(error) {
   byId("message").textContent = error.message || error;
 }
 
+const industrySuggestions = [
+  [/tecnolog|electron|informat|comput|celular/, "device", ["Accesorios", "Computación", "Celulares", "Reparaciones"]],
+  [/indument|ropa|moda|calzado/, "shirt", ["Remeras", "Pantalones", "Abrigos", "Calzado"]],
+  [/gastro|restau|caf|bar|panad|comida/, "cup", ["Bebidas", "Entradas", "Platos principales", "Postres"]],
+  [/almacen|supermer|kiosco|despensa/, "bag", ["Bebidas", "Alimentos", "Limpieza", "Higiene"]],
+  [/servicio|taller|estetica/, "sparkle", ["Servicios", "Repuestos", "Accesorios"]]
+];
+
+function categoryKey(text) {
+  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+}
+
 async function stockPage() {
   const form = byId("product");
   const fields = form?.elements;
@@ -232,6 +245,23 @@ async function stockPage() {
     }
   });
   const categoryForm = byId("category-form");
+  const industry = document.querySelector('#setup-form input[name="industry"]');
+  function renderSuggestions() {
+    if (!industry) return;
+    const section = byId("category-suggestions");
+    const match = industrySuggestions.find(([pattern]) => pattern.test(categoryKey(industry.value)));
+    const existing = new Set(categories.map(categoryKey));
+    const suggestions = match && categories.length < 10
+      ? match[2].filter((name) => !existing.has(categoryKey(name))) : [];
+    const buttons = suggestions.map((name) => action("+ " + name, () => {
+      categoryForm.elements.categoryName.value = name;
+      categoryForm.elements.icon.value = match[1];
+      categoryForm.elements.categoryName.focus();
+    }, "secondary"));
+    byId("category-suggestion-list").replaceChildren(...buttons);
+    section.hidden = buttons.length === 0;
+  }
+  industry?.addEventListener("input", renderSuggestions);
   async function loadCategories(value = "") {
     categories = await api("/api/categorias");
     if (!form) return;
@@ -244,6 +274,7 @@ async function stockPage() {
     });
     fields.category.replaceChildren(...options);
     fields.category.value = value;
+    renderSuggestions();
   }
 
   if (categoryForm) {

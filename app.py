@@ -250,7 +250,7 @@ def price_in_cents(value):
 
 
 CATEGORY_ICONS = {"box": "Caja", "shirt": "Ropa", "cup": "Comidas y bebidas",
-                  "shoe": "Calzado", "bag": "Bolsa", "sparkle": "Servicios"}
+                  "shoe": "Calzado", "bag": "Bolsa", "sparkle": "Servicios", "device": "Tecnología"}
 
 
 @app.route("/configuracion", methods=["GET", "POST"])
@@ -272,6 +272,8 @@ def setup():
                 INSERT INTO store_settings(id, industry) VALUES (1, ?)
                 ON CONFLICT(id) DO UPDATE SET industry = excluded.industry
             """, (industry,))
+        if request.form.get("action") == "save":
+            return redirect(url_for("setup", saved=1), code=303)
         return redirect(url_for("register"), code=303)
     return render_template("stock.html", setup=True, industry=industry, category_icons=CATEGORY_ICONS)
 

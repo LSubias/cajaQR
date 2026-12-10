@@ -5,13 +5,18 @@
   <a class="back-link" href="/">← Volver a Caja</a>
   {% endif %}
   <h1>{{ "Configurar Caja QR" if setup else "Stock" }}</h1>
-  <p id="message" role="status"></p>
+  <p id="message" role="status">{% if setup and request.args.get("saved") == "1" %}Rubro guardado.{% endif %}</p>
   {% if setup %}
   <section class="panel stack">
     <h2>Rubro de venta</h2>
     <form id="setup-form" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label>Rubro <input name="industry" maxlength="80" value="{{ industry }}" placeholder="Ej. Indumentaria, gastronomía, servicios" required></label>
+      <label>Rubro <input name="industry" list="industry-options" maxlength="80" value="{{ industry }}" placeholder="Ej. Indumentaria, gastronomía, servicios" required></label>
+      <datalist id="industry-options">
+        <option value="Tecnología"><option value="Indumentaria"><option value="Gastronomía">
+        <option value="Servicios"><option value="Almacén">
+      </datalist>
+      <button type="submit" name="action" value="save" class="secondary">Guardar rubro</button>
       {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     </form>
   </section>
@@ -19,6 +24,12 @@
   <section class="panel stack {% if setup %}sales{% endif %}">
     <h2>Categorías</h2>
     {% if g.user.role == "admin" %}
+    {% if setup %}
+    <div id="category-suggestions" hidden>
+      <h3>Categorías sugeridas</h3>
+      <div id="category-suggestion-list" class="category-list"></div>
+    </div>
+    {% endif %}
     <form id="category-form" class="category-form">
       <label>Nueva categoría <input name="categoryName" maxlength="48" required></label>
       <label>Ícono de categoría <select name="icon">
