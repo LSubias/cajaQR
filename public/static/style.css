@@ -312,3 +312,21 @@ button.with-icon { justify-content: center; }
   .top nav { flex: 1 0 100%; order: 1; flex-wrap: wrap; }
   .top nav ~ form { margin-inline-start: auto; }
 }
+
+.inline-help { margin-block: .25rem; border: 0; }
+.inline-help summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .5rem;
+  padding: .25rem .5rem;
+  border-radius: .5rem;
+  color: var(--accent-strong);
+  font-size: .875rem;
+  font-weight: 600;
+  list-style: none;
+}
+.inline-help summary::-webkit-details-marker { display: none; }
+.inline-help summary:hover, .inline-help[open] summary { background: var(--accent-soft); }
+.help-icon { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border: 1px solid currentColor; border-radius: 50%; }
+.inline-help p { max-width: 66ch; margin: .25rem 0 0; padding: .625rem .75rem; background: var(--canvas); border-radius: .5rem; color: var(--ink); }

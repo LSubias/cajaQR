@@ -1,8 +1,10 @@
 {% extends "base.html" %}
+{% from "help.html" import help %}
 {% block title %}Ventas · Caja QR{% endblock %}
 {% block content %}
 <main data-page="sales">
   <h1>Ventas</h1>
+  {{ help("¿Qué hago cuando llega un comprobante?", "Abrí Ver comprobante y comprobá que el importe se acreditó en tu cuenta. Verificar pago registra esa confirmación. Entregar registra la entrega y descuenta el stock. En una venta parcial, revisá cada transferencia por separado.") }}
   <p id="message" role="status"></p>
   <section id="qr" class="panel stack" aria-label="QR de la venta" hidden></section>
   <div id="sales" class="stack" data-show-seller="{{ 'true' if g.user.role == 'admin' else 'false' }}"></div>

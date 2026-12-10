@@ -1,8 +1,10 @@
 {% extends "base.html" %}
+{% from "help.html" import help %}
 {% block title %}Resumen de ventas · Caja QR{% endblock %}
 {% block content %}
 <main data-page="summary">
   <h1>Resumen de ventas</h1>
+  {{ help("¿Qué ventas cuentan en el resumen?", "El resumen incluye ventas con el pago verificado. Podés filtrar por empleado para revisar sus importes, unidades y ventas por día.") }}
   <p id="message" role="status"></p>
   <section class="panel stack">
     <div class="dashboard-header">

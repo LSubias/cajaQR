@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "help.html" import help %}
 {% block title %}Venta #{{ sale.id }} · Caja QR{% endblock %}
 {% block header_actions %}
   {% if g.user %}
@@ -25,6 +26,7 @@
   {% if can_upload %}
   <section class="panel stack sales">
     <h2>Transferir con Mercado Pago</h2>
+    {{ help("¿Cómo hago la transferencia?", "Copiá el alias si está disponible, abrí tu billetera y elegí Transferir. Revisá el titular y el importe antes de confirmar. Después volvé a esta pantalla y adjuntá la captura.") }}
     {% if transfer_alias %}
     <div class="line"><span>Alias de destino: <strong>{{ transfer_alias }}</strong></span>
       <button type="button" class="secondary" data-copy="{{ transfer_alias }}">Copiar alias</button>

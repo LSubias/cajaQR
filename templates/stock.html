@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "help.html" import help %}
 {% block content %}
 <main data-page="stock">
   {% if not setup %}
@@ -9,6 +10,7 @@
   {% if setup %}
   <section class="panel stack">
     <h2>Rubro de venta</h2>
+    {{ help("¿Para qué sirve el rubro?", "Escribí qué vendés para ver categorías sugeridas. Podés elegir las que te sirvan o crear las tuyas. Guardar el rubro conserva las categorías y productos que ya cargaste.") }}
     <form id="setup-form" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label>Rubro <input name="industry" list="industry-options" maxlength="80" value="{{ industry }}" placeholder="Ej. Telefonía, indumentaria o perfumería" required></label>
@@ -32,6 +34,7 @@
   {% endif %}
   <section class="panel stack {% if setup %}sales{% endif %}">
     <h2>Categorías</h2>
+    {{ help("¿Cómo organizo las categorías?", "Creá hasta 10 categorías. Cuando cargues un producto, elegí su categoría. Si el producto no tiene foto, se muestra el ícono de esa categoría.") }}
     {% if g.user.role == "admin" %}
     {% if setup %}
     <div id="category-suggestions" hidden>
@@ -53,6 +56,7 @@
   {% if g.user.role == "admin" %}
   <section class="panel stack sales">
     <h2 id="stock-title">Agregar producto</h2>
+    {{ help("¿Cómo cargo talles y stock?", "Ingresá el precio por unidad y las unidades disponibles. Si el modelo tiene varios talles, cargá cada talle con el mismo nombre y categoría. Para editarlo, elegí el talle en Inventario.") }}
     <form id="product" class="product-form">
       <label>Producto <input name="name" maxlength="100" required></label>
       <label>Categoría del modelo <select name="category" {% if setup %}required{% endif %}></select></label>

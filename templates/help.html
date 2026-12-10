@@ -1,0 +1,6 @@
+{% macro help(topic, explanation) %}
+<details class="inline-help">
+  <summary><span class="help-icon" aria-hidden="true">?</span>{{ topic }}</summary>
+  <p>{{ explanation }}</p>
+</details>
+{% endmacro %}

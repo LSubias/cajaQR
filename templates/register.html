@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "help.html" import help %}
 {% block content %}
 <main data-page="register">
   <h1>Caja</h1>
@@ -12,14 +13,17 @@
     <div class="stack checkout">
       <section class="panel stack">
         <h2>Carrito</h2>
+        {{ help("¿Cómo cobro con el QR?", "Agregá los productos y generá el QR. El comprador lo escanea, ve el importe y sube su comprobante. Abrí Ventas para revisar la captura y registrar la entrega.") }}
         <div id="cart"></div>
         <div class="total"><span>Total</span><strong id="total">$0,00</strong></div>
         <label class="partial-toggle"><input type="checkbox" id="cart-partial"> Permitir pagos parciales</label>
+        {{ help("¿Cómo funcionan los pagos parciales?", "Varias personas pueden usar el mismo QR y subir sus comprobantes. El saldo baja al verificar cada transferencia. El pago queda completo cuando el saldo llega a cero.") }}
         <button id="create" disabled>Generar QR</button>
       </section>
       <section id="qr" class="panel stack" aria-label="Venta generada" hidden></section>
       <form id="amount-sale" class="panel stack">
         <h2>Cobro por importe</h2>
+        {{ help("¿Cuándo uso un cobro por importe?", "Usalo cuando ya sabés cuánto cobrar y no necesitás cargar productos ni descontar unidades del inventario.") }}
         <label>Importe en pesos <input name="amount" inputmode="decimal" placeholder="Ej. 1500,50" required></label>
         <label class="partial-toggle"><input type="checkbox" name="partial"> Permitir pagos parciales</label>
         <button>Generar QR por importe</button>
