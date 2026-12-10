@@ -150,6 +150,7 @@ function report(error) {
 }
 
 const industrySuggestions = [
+  [/consola|videojuego|juegos|gaming|gamer/, "device", ["Consolas", "Videojuegos", "Controles", "Accesorios"]],
   [/tecnolog|electron|informat|comput|celular/, "device", ["Accesorios", "Computación", "Celulares", "Reparaciones"]],
   [/indument|ropa|moda|calzado/, "shirt", ["Remeras", "Pantalones", "Abrigos", "Calzado"]],
   [/gastro|restau|caf|bar|panad|comida/, "cup", ["Bebidas", "Entradas", "Platos principales", "Postres"]],
@@ -258,8 +259,12 @@ async function stockPage() {
       categoryForm.elements.icon.value = match[1];
       categoryForm.elements.categoryName.focus();
     }, "secondary"));
-    byId("category-suggestion-list").replaceChildren(...buttons);
-    section.hidden = buttons.length === 0;
+    const list = byId("category-suggestion-list");
+    list.replaceChildren(...buttons);
+    if (industry.value.trim() && !match && categories.length < 10) {
+      list.append(element("small", "Todavía no hay sugerencias para este rubro. Podés crear tus categorías debajo."));
+    }
+    section.hidden = !list.childElementCount;
   }
   industry?.addEventListener("input", renderSuggestions);
   async function loadCategories(value = "") {
