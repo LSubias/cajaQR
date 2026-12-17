@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Administración NEDA · Caja QR{% endblock %}
+{% block content %}
+<main>
+  <h1>Comercios</h1>
+  <p>Registrá el mantenimiento y suspendé o reactivá el acceso de cada establecimiento.</p>
+  {% if request.args.get("saved") %}<p class="success" role="status">Comercio guardado.</p>{% endif %}
+  {% set store_form %}
+  <section class="panel stack{% if not editing %} sales{% endif %}">
+    <h2>{{ "Editar " ~ editing.name if editing else "Alta de comercio" }}</h2>
+    <small>El correo de Google identifica la cuenta asignada para Drive.</small>
+    <form method="post" action="{{ url_for('platform') }}" class="store-fields">
+      {% if editing %}<input type="hidden" name="store_id" value="{{ editing.id }}">{% endif %}
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Establecimiento <input name="name" value="{{ (editing.name or '') if editing else '' }}" maxlength="100" required></label>
+      <label>Rubro <input name="industry" value="{{ (editing.industry or '') if editing else '' }}" maxlength="80"></label>
+      <label>Dirección <input name="address" value="{{ (editing.address or '') if editing else '' }}" maxlength="180"></label>
+      <label>Cuenta de Google asignada <input name="google_email" value="{{ (editing.google_email or '') if editing else '' }}" type="email" maxlength="254"></label>
+      <label>Alias de transferencia <input name="transfer_alias" value="{{ (editing.transfer_alias or '') if editing else '' }}" maxlength="20"></label>
+      <label>Estado de pago <select name="payment_status">
+        {% for key, label in payment_states.items() %}<option value="{{ key }}" {% if editing and editing.payment_status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+      {% if editing %}
+      <label>Acceso <select name="enabled">
+        <option value="1" {% if editing.enabled %}selected{% endif %}>Activo</option>
+        <option value="0" {% if not editing.enabled %}selected{% endif %}>Suspendido</option>
+      </select></label>
+      {% else %}
+      <label>Usuario administrador <input name="username" minlength="3" maxlength="40" required></label>
+      <label>Contraseña inicial <input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <input type="hidden" name="enabled" value="1">
+      {% endif %}
+      <div class="actions">
+        <button>{{ "Guardar cambios" if editing else "Crear comercio" }}</button>
+        {% if editing %}<a class="button-link secondary" href="{{ url_for('platform') }}">Cancelar</a>{% endif %}
+      </div>
+    </form>
+  </section>
+  {% endset %}
+  {% if editing %}{{ store_form }}{% endif %}
+  <section class="panel stack sales">
+    <h2>Establecimientos</h2>
+    <div class="store-table-wrap">
+      <table class="report-table store-table">
+        <thead><tr><th scope="col">Establecimiento</th><th scope="col">Rubro</th><th scope="col">Dirección</th><th scope="col">Estado de pago</th><th scope="col">Acceso</th><th scope="col">Cuenta de Google</th><th scope="col">Alias</th><th scope="col">Acciones</th></tr></thead>
+        <tbody>
+          {% for store in stores %}
+          <tr>
+            <th scope="row">{{ store.name }}</th>
+            <td>{{ store.industry or "—" }}</td>
+            <td>{{ store.address or "—" }}</td>
+            <td><span class="payment-badge payment-{{ store.payment_status }}">{{ payment_states[store.payment_status] }}</span></td>
+            <td>{{ "Activo" if store.enabled else "Suspendido" }}</td>
+            <td>{{ store.google_email or "—" }}</td>
+            <td>{{ store.transfer_alias or "—" }}</td>
+            <td><a class="button-link secondary" href="{{ url_for('platform', editar=store.id) }}" aria-label="Editar {{ store.name }}">Editar</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% if not editing %}{{ store_form }}{% endif %}
+</main>
+{% endblock %}

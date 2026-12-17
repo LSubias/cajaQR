@@ -63,3 +63,11 @@ En PostgreSQL, aplicar primero la migración [de pagos parciales](supabase/parti
 ## Configuración inicial
 
 Al entrar por primera vez a Caja con una cuenta de administrador, se abre **Configuración**. Desde ahí se puede definir el rubro, crear hasta 10 categorías con un ícono y cargar el inventario inicial. Después de guardar el rubro, Caja abre normalmente y la configuración queda disponible en el menú. En PostgreSQL, aplicar [la migración de configuración](supabase/store-setup.sql) antes de desplegar.
+
+## Administración de comercios
+
+Aplicá [la migración de comercios](supabase/stores.sql) en PostgreSQL después de las migraciones anteriores. En SQLite se aplica automáticamente. Las cuentas y los datos previos quedan en **Comercio inicial**.
+
+Creá el usuario de plataforma con `.venv/bin/python -m flask --app app crear-admin-neda`. Al entrar como `neda`, el panel **Comercios** permite registrar establecimientos, crear el primer administrador, asignar un correo de Google y gestionar el estado de mantenimiento y el acceso. Guardar **Suspendido** bloquea las cuentas del comercio, incluso las que tenían sesión abierta, y deja indisponibles sus QR. El estado de pago se registra manualmente.
+
+El administrador de cada comercio completa su configuración y crea vendedores desde **Equipo**. El correo registrado en el panel identifica la cuenta elegida para Drive. La autorización OAuth y la subida de archivos a Drive se implementarán por separado.

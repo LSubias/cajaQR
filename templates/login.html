@@ -8,6 +8,10 @@
     <label>Contraseña <input type="password" name="password" autocomplete="current-password" required></label>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     <button>Ingresar</button>
+    <details>
+      <summary>Olvidé mi contraseña</summary>
+      <p>Si sos vendedor, pedile al encargado de tu comercio que te asigne una nueva desde Equipo. Si sos encargado, contactá a NEDA.</p>
+    </details>
   </form>
 </main>
 {% endblock %}

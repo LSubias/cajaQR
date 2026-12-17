@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "Caja QR",
+  "short_name": "Caja QR",
+  "lang": "es-AR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f4f5",
+  "theme_color": "#00665f",
+  "icons": [
+    {
+      "src": "/static/brand/caja-qr-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/brand/caja-qr-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

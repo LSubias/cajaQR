@@ -18,7 +18,7 @@ def load_catalog():
                 inserted += connection.execute("""
                     INSERT INTO products(name, unit, stock, size, image, category)
                     SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (
-                        SELECT 1 FROM products WHERE name = ? AND size = ?
+                        SELECT 1 FROM products WHERE store_id = 1 AND name = ? AND size = ?
                     )
                 """, (name, price * 100, 3 + index % 5, size, image, DEMO_CATEGORIES[image], name, size)).rowcount
     return inserted

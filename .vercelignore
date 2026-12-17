@@ -4,3 +4,4 @@ instance/
 .env.*
 .git/
 __pycache__/
+android/

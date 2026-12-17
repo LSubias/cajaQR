@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#00665f">
+  <link rel="manifest" href="{{ url_for('static', filename='caja-qr.webmanifest') }}">
   <title>{% block title %}Caja QR{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
@@ -17,12 +19,17 @@
     {% block header_actions %}{% endblock %}
     {% if g.user and request.endpoint != 'buyer' %}
     <nav aria-label="Principal">
+      {% if g.user.role == 'platform' %}
+      <a href="{{ url_for('platform') }}" aria-current="page">Administración NEDA</a>
+      {% else %}
       <a href="/" {% if request.endpoint == 'register' %}aria-current="page"{% endif %}>Caja</a>
       <a href="/stock" {% if request.endpoint == 'inventory' %}aria-current="page"{% endif %}>Stock</a>
       <a href="/ventas" {% if request.endpoint == 'sales_page' %}aria-current="page"{% endif %}>Ventas</a>
       {% if g.user.role == 'admin' %}
       <a href="{{ url_for('setup') }}" {% if request.endpoint == 'setup' %}aria-current="page"{% endif %}>Configuración</a>
+      <a href="{{ url_for('team') }}" {% if request.endpoint == 'team' %}aria-current="page"{% endif %}>Equipo</a>
       <a href="{{ url_for('sales_summary') }}" {% if request.endpoint == 'sales_summary' %}aria-current="page"{% endif %}>Resumen</a>
+      {% endif %}
       {% endif %}
     </nav>
     <span class="operator-name">{{ g.user.username }}</span>

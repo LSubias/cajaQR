@@ -331,3 +331,19 @@ button.with-icon { justify-content: center; }
 .inline-help summary:hover, .inline-help[open] summary { background: var(--accent-soft); }
 .help-icon { display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border: 1px solid currentColor; border-radius: 50%; }
 .inline-help p { max-width: 66ch; margin: .25rem 0 0; padding: .625rem .75rem; background: var(--canvas); border-radius: .5rem; color: var(--ink); }
+
+.store-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: .75rem; align-items: end; }
+.store-fields select {
+  min-height: 44px; border: 1px solid var(--control-border); border-radius: .5rem;
+  padding: .5rem; background: var(--surface); color: var(--ink);
+}
+.store-table-wrap { overflow-x: auto; }
+.store-table th, .store-table td { text-align: left; }
+.store-table thead { background: var(--canvas); }
+.store-table tbody th { font-weight: 600; }
+.store-table tbody tr:nth-child(even) { background: #f8fafb; }
+.store-table td:nth-child(6) { overflow-wrap: anywhere; }
+.payment-badge { display: inline-block; padding: .2rem .55rem; border-radius: .4rem; font-weight: 600; white-space: nowrap; }
+.payment-pending { color: #854008; background: #fff1dd; }
+.payment-paid { color: #176044; background: #e4f4e9; }
+.payment-overdue { color: #a12828; background: #fce9e7; }

@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import sqlite3
 from datetime import datetime
@@ -17,6 +18,8 @@ import qrcode
 from flask import Flask, Response, abort, g, jsonify, redirect, render_template, request, session, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from tenancy import migrate_stores
 
 def local_session_key(instance_path):
     folder = Path(instance_path)
@@ -116,6 +119,7 @@ def db():
                 for column, definition in migrations.items():
                     if column not in sales_columns:
                         connection.execute(f"ALTER TABLE sales ADD COLUMN {column} {definition}")
+        migrate_stores(g.db)
     return g.db
 
 
@@ -173,16 +177,51 @@ def create_users():
         click.echo("Las cuatro cuentas ya existen.")
 
 
+@app.cli.command("crear-admin-neda")
+@click.password_option(confirmation_prompt=True)
+def create_platform_admin(password):
+    if len(password) < 12:
+        raise click.ClickException("Usá una contraseña de al menos 12 caracteres.")
+    with db() as connection:
+        created = connection.execute("""
+            INSERT INTO platform_admin(id, password_hash) VALUES (1, ?) ON CONFLICT DO NOTHING
+        """, (generate_password_hash(password),)).rowcount
+    if not created:
+        raise click.ClickException("La cuenta neda ya existe.")
+    click.echo("Cuenta neda creada.")
+
+
 @app.before_request
 def protect_register():
     if deployed and (not database_url or not app.secret_key):
         abort(503, "Caja QR todavía no está configurada para el servidor.")
     username = session.get("username")
-    g.user = db().execute("SELECT username, role FROM users WHERE username = ?", (username,)).fetchone() if username else None
-    if request.endpoint in {"register", "inventory", "sales_page", "sales_summary", "setup"} and g.user is None:
+    g.user = None
+    if session.get("platform"):
+        if db().execute("SELECT 1 FROM platform_admin WHERE id = 1").fetchone():
+            g.user = {"username": "neda", "role": "platform"}
+            if request.endpoint not in {"platform", "logout", "static", "buyer", "buyer_receipt", "login"}:
+                if request.endpoint == "register":
+                    return redirect(url_for("platform"))
+                abort(403)
+    elif username:
+        g.user = db().execute("""
+            SELECT users.username, users.role, users.store_id, users.password_hash, stores.enabled
+            FROM users JOIN stores ON stores.id = users.store_id WHERE users.username = ?
+        """, (username,)).fetchone()
+        if not g.user or session.get("password_version") != password_version(g.user):
+            session.clear()
+            g.user = None
+        if g.user and not g.user["enabled"] and request.endpoint not in {"buyer", "buyer_receipt", "logout", "static", "login"}:
+            abort(403, "El acceso de este comercio está suspendido. Contactá a NEDA.")
+    if request.endpoint in {"register", "inventory", "sales_page", "sales_summary", "setup", "team", "platform"} and g.user is None:
         return redirect(url_for("login"))
     if request.endpoint in {"sales", "update_sale", "register_receipt", "products", "sale_qr", "employees", "categories", "review_payment", "partial_receipt"} and g.user is None:
         return "Iniciá sesión.", 401
+
+
+def password_version(user):
+    return hashlib.sha256(user["password_hash"].encode()).hexdigest()
 
 
 def owns_sale(seller):
@@ -196,10 +235,23 @@ def login():
         if not valid_csrf():
             return redirect(url_for("login", retry=1), code=303)
         username = request.form.get("username", "").strip().lower()
-        user = db().execute("SELECT username, password_hash FROM users WHERE username = ?", (username,)).fetchone()
+        if username == "neda":
+            user = db().execute("SELECT password_hash FROM platform_admin WHERE id = 1").fetchone()
+            if user and check_password_hash(user["password_hash"], request.form.get("password", "")):
+                session.clear()
+                session["platform"] = True
+                return redirect(url_for("platform"), code=303)
+            return render_template("login.html", error="Usuario o contraseña incorrectos."), 401
+        user = db().execute("""
+            SELECT users.username, users.password_hash, stores.enabled
+            FROM users JOIN stores ON stores.id = users.store_id WHERE users.username = ?
+        """, (username,)).fetchone()
         if user and check_password_hash(user["password_hash"], request.form.get("password", "")):
             session.clear()
+            if not user["enabled"]:
+                return render_template("login.html", error="El acceso de este comercio está suspendido. Contactá a NEDA."), 403
             session["username"] = user["username"]
+            session["password_version"] = password_version(user)
             return redirect(url_for("register"), code=303)
         error = "Usuario o contraseña incorrectos."
     return render_template("login.html", error=error)
@@ -249,6 +301,114 @@ def price_in_cents(value):
     return int(unit * 100)
 
 
+PAYMENT_STATES = {"pending": "Pendiente", "paid": "Al día", "overdue": "Vencido"}
+
+
+def new_account(connection, store_id, role):
+    username = request.form.get("username", "").strip().lower()
+    password = request.form.get("password", "")
+    if username == "neda" or not re.fullmatch(r"[a-z0-9_.-]{3,40}", username):
+        abort(400, "Elegí un usuario de 3 a 40 caracteres con letras, números, punto, guion o guion bajo.")
+    if not 12 <= len(password) <= 128:
+        abort(400, "La contraseña debe tener entre 12 y 128 caracteres.")
+    created = connection.execute("""
+        INSERT INTO users(username, password_hash, role, store_id)
+        VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING
+    """, (username, generate_password_hash(password), role, store_id)).rowcount
+    if not created:
+        abort(409, "Ese nombre de usuario ya está en uso.")
+
+
+@app.route("/administracion", methods=["GET", "POST"])
+def platform():
+    if g.user["role"] != "platform":
+        abort(403)
+    connection = db()
+    if request.method == "POST":
+        check_csrf()
+        raw_id = request.form.get("store_id", "")
+        if raw_id and (not re.fullmatch(r"[0-9]{1,9}", raw_id) or int(raw_id) < 1):
+            abort(400, "Comercio inválido.")
+        store_id = int(raw_id) if raw_id else None
+        name = request.form.get("name", "").strip()
+        address = request.form.get("address", "").strip()
+        industry = request.form.get("industry", "").strip()
+        email = request.form.get("google_email", "").strip().lower() or None
+        alias = request.form.get("transfer_alias", "").strip()
+        status = request.form.get("payment_status", "pending")
+        enabled = int(request.form.get("enabled") == "1")
+        if not 1 <= len(name) <= 100 or len(address) > 180 or len(industry) > 80 or status not in PAYMENT_STATES:
+            abort(400, "Revisá el establecimiento, la dirección, el rubro y el estado.")
+        if email and (len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)):
+            abort(400, "Ingresá un correo de Google válido.")
+        if alias and not re.fullmatch(r"[a-zA-Z0-9.-]{6,20}", alias):
+            abort(400, "Revisá el alias de transferencia.")
+        with connection:
+            lock_writes(connection, "stores", "store_settings")
+            if email and connection.execute(
+                "SELECT 1 FROM stores WHERE google_email = ? AND id <> ?", (email, store_id or 0)
+            ).fetchone():
+                abort(409, "Ese correo ya está asignado a otro comercio.")
+            fields = (name, address, email, alias, status, enabled)
+            if store_id is None:
+                store_id = connection.execute("""
+                    INSERT INTO stores(name, address, google_email, transfer_alias, payment_status, enabled)
+                    VALUES (?, ?, ?, ?, ?, ?) RETURNING id
+                """, fields).fetchone()["id"]
+                new_account(connection, store_id, "admin")
+            else:
+                changed = connection.execute("""
+                    UPDATE stores SET name = ?, address = ?, google_email = ?, transfer_alias = ?,
+                                      payment_status = ?, enabled = ? WHERE id = ?
+                """, (*fields, store_id)).rowcount
+                if not changed:
+                    abort(404)
+            if industry:
+                connection.execute("""
+                    INSERT INTO store_settings(id, industry, configured) VALUES (?, ?, 0)
+                    ON CONFLICT(id) DO UPDATE SET industry = excluded.industry
+                """, (store_id, industry))
+        return redirect(url_for("platform", saved=1), code=303)
+    stores = connection.execute("""
+        SELECT stores.*, store_settings.industry FROM stores
+        LEFT JOIN store_settings ON stores.id = store_settings.id ORDER BY LOWER(stores.name), stores.id
+    """).fetchall()
+    edit_id = request.args.get("editar", type=int)
+    editing = next((store for store in stores if store["id"] == edit_id), None)
+    if "editar" in request.args and editing is None:
+        abort(404)
+    return render_template("platform.html", stores=stores, editing=editing, payment_states=PAYMENT_STATES)
+
+
+@app.route("/equipo", methods=["GET", "POST"])
+def team():
+    if g.user["role"] != "admin":
+        abort(403)
+    connection = db()
+    if request.method == "POST":
+        check_csrf()
+        if request.form.get("action") == "reset_password":
+            password = request.form.get("password", "")
+            if not 12 <= len(password) <= 128:
+                abort(400, "La contraseña debe tener entre 12 y 128 caracteres.")
+            with connection:
+                updated = connection.execute("""
+                    UPDATE users SET password_hash = ?
+                    WHERE username = ? AND store_id = ? AND role = 'seller'
+                """, (generate_password_hash(password), request.form.get("username", ""),
+                      g.user["store_id"])).rowcount
+                if not updated:
+                    abort(404, "No se encontró al vendedor en este comercio.")
+            return redirect(url_for("team", password_reset=1), code=303)
+        with connection:
+            new_account(connection, g.user["store_id"], "seller")
+        return redirect(url_for("team", saved=1), code=303)
+    staff = connection.execute("""
+        SELECT username, role FROM users WHERE store_id = ? ORDER BY role, username
+    """, (g.user["store_id"],)).fetchall()
+    return render_template("team.html", staff=staff)
+
+
 CATEGORY_ICONS = {"box": "Caja", "shirt": "Ropa", "cup": "Comidas y bebidas",
                   "shoe": "Calzado", "bag": "Bolsa", "sparkle": "Servicios", "device": "Tecnología"}
 
@@ -258,7 +418,7 @@ def setup():
     if g.user["role"] != "admin":
         abort(403)
     connection = db()
-    settings = connection.execute("SELECT industry FROM store_settings WHERE id = 1").fetchone()
+    settings = connection.execute("SELECT industry FROM store_settings WHERE id = ?", (g.user["store_id"],)).fetchone()
     industry = settings["industry"] if settings else ""
     if request.method == "POST":
         check_csrf()
@@ -269,9 +429,9 @@ def setup():
                                    category_icons=CATEGORY_ICONS), 400
         with connection:
             connection.execute("""
-                INSERT INTO store_settings(id, industry) VALUES (1, ?)
-                ON CONFLICT(id) DO UPDATE SET industry = excluded.industry
-            """, (industry,))
+                INSERT INTO store_settings(id, industry) VALUES (?, ?)
+                ON CONFLICT(id) DO UPDATE SET industry = excluded.industry, configured = 1
+            """, (g.user["store_id"], industry))
         if request.form.get("action") == "save":
             return redirect(url_for("setup", saved=1), code=303)
         return redirect(url_for("register"), code=303)
@@ -288,7 +448,7 @@ def categories():
     connection = db()
     if request.method == "GET":
         return jsonify([row["name"] for row in connection.execute(
-            "SELECT name FROM categories ORDER BY LOWER(name), name"
+            "SELECT name FROM categories WHERE store_id = ? ORDER BY LOWER(name), name", (g.user["store_id"],)
         )])
     if g.user["role"] != "admin":
         abort(403, "Solo el administrador puede crear categorías.")
@@ -303,11 +463,11 @@ def categories():
         abort(400, "Elegí un ícono de la lista.")
     with connection:
         lock_writes(connection, "categories")
-        if connection.execute("SELECT COUNT(*) AS total FROM categories").fetchone()["total"] >= 10:
+        if connection.execute("SELECT COUNT(*) AS total FROM categories WHERE store_id = ?", (g.user["store_id"],)).fetchone()["total"] >= 10:
             abort(409, "Ya hay 10 categorías. Usá una de las existentes.")
         created = connection.execute("""
-            INSERT INTO categories(name, normalized_name, icon) VALUES (?, ?, ?) ON CONFLICT DO NOTHING
-        """, (name, name.casefold(), icon)).rowcount
+            INSERT INTO categories(name, normalized_name, icon, store_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING
+        """, (name, name.casefold(), icon, g.user["store_id"])).rowcount
         if not created:
             abort(409, "Ya existe una categoría con ese nombre.")
     return jsonify(name=name), 201
@@ -319,9 +479,9 @@ def products():
     if request.method == "GET":
         return jsonify([dict(row) for row in connection.execute("""
             SELECT products.*, categories.icon AS category_icon
-            FROM products LEFT JOIN categories ON categories.name = products.category
-            ORDER BY products.name, products.id
-        """)])
+            FROM products LEFT JOIN categories ON categories.name = products.category AND categories.store_id = products.store_id
+            WHERE products.store_id = ? ORDER BY products.name, products.id
+        """, (g.user["store_id"],))])
     if g.user["role"] != "admin":
         abort(403, "Solo el administrador puede editar el stock.")
     check_csrf()
@@ -343,33 +503,33 @@ def products():
         abort(400, "Revisá el nombre, el precio y el stock.")
     with connection:
         lock_writes(connection, "products")
-        if category and not connection.execute("SELECT 1 FROM categories WHERE name = ?", (category,)).fetchone():
+        if category and not connection.execute("SELECT 1 FROM categories WHERE name = ? AND store_id = ?", (category, g.user["store_id"])).fetchone():
             abort(400, "Elegí una categoría existente.")
         if product_id is None:
-            connection.execute("INSERT INTO products(name, unit, stock, size, category) VALUES (?, ?, ?, ?, ?)",
-                               (name, unit, stock, size, category or ""))
+            connection.execute("INSERT INTO products(name, unit, stock, size, category, store_id) VALUES (?, ?, ?, ?, ?, ?)",
+                               (name, unit, stock, size, category or "", g.user["store_id"]))
         else:
-            previous = connection.execute("SELECT name, category FROM products WHERE id = ?", (product_id,)).fetchone()
+            previous = connection.execute("SELECT name, category FROM products WHERE id = ? AND store_id = ?", (product_id, g.user["store_id"])).fetchone()
             if previous is None:
                 abort(404, "No encontramos ese producto.")
             category = previous["category"] if category is None else category
             expected_stock = data.get("expectedStock")
             updated = connection.execute("""
                 UPDATE products SET name = ?, unit = ?, stock = ?, size = ?, category = ?
-                WHERE id = ? AND stock = ?
-            """, (name, unit, stock, size, category, product_id, expected_stock)).rowcount
+                WHERE id = ? AND stock = ? AND store_id = ?
+            """, (name, unit, stock, size, category, product_id, expected_stock, g.user["store_id"])).rowcount
             if not updated:
                 abort(409, "El stock cambió. Recargá la pantalla antes de guardar.")
             if category != previous["category"]:
-                connection.execute("UPDATE products SET category = ? WHERE name = ? AND category = ?",
-                                   (category, previous["name"], previous["category"]))
+                connection.execute("UPDATE products SET category = ? WHERE name = ? AND category = ? AND store_id = ?",
+                                   (category, previous["name"], previous["category"], g.user["store_id"]))
     return "", 204
 
 
 
 @app.get("/")
 def register():
-    if g.user["role"] == "admin" and not db().execute("SELECT 1 FROM store_settings WHERE id = 1").fetchone():
+    if g.user["role"] == "admin" and not db().execute("SELECT 1 FROM store_settings WHERE id = ? AND configured = 1", (g.user["store_id"],)).fetchone():
         return redirect(url_for("setup"))
     return render_template("register.html")
 
@@ -390,7 +550,7 @@ def sales_summary():
 def employees():
     if g.user["role"] != "admin":
         abort(403)
-    return jsonify([row["username"] for row in db().execute("SELECT username FROM users ORDER BY username")])
+    return jsonify([row["username"] for row in db().execute("SELECT username FROM users WHERE store_id = ? ORDER BY username", (g.user["store_id"],))])
 
 
 def payment_details(connection, sale_id):
@@ -409,16 +569,16 @@ def sales():
     if request.method == "GET":
         rows = connection.execute("""
             SELECT id, token, total, receipt IS NOT NULL AS received, delivered, verified, items, seller, sold_on, partial
-            FROM sales WHERE canceled = 0 AND (? OR seller = ?) ORDER BY id DESC
-        """, (g.user["role"] == "admin", g.user["username"])).fetchall()
+            FROM sales WHERE store_id = ? AND canceled = 0 AND (? OR seller = ?) ORDER BY id DESC
+        """, (g.user["store_id"], g.user["role"] == "admin", g.user["username"])).fetchall()
         payments_by_sale = {}
         if any(row["partial"] for row in rows):
             for row in connection.execute("""
                 SELECT sale_payments.sale_id, sale_payments.id, amount, status
                 FROM sale_payments JOIN sales ON sales.id = sale_payments.sale_id
-                WHERE sales.canceled = 0 AND (? OR sales.seller = ?)
+                WHERE sales.store_id = ? AND sales.canceled = 0 AND (? OR sales.seller = ?)
                 ORDER BY sale_payments.id
-            """, (g.user["role"] == "admin", g.user["username"])):
+            """, (g.user["store_id"], g.user["role"] == "admin", g.user["username"])):
                 payment = dict(row)
                 payments_by_sale.setdefault(payment.pop("sale_id"), []).append(payment)
         results = []
@@ -459,7 +619,7 @@ def sales():
         quantities[product_id] = quantities.get(product_id, 0) + quantity
     items = []
     for product_id, quantity in quantities.items():
-        product = connection.execute("SELECT * FROM products WHERE id = ?", (product_id,)).fetchone()
+        product = connection.execute("SELECT * FROM products WHERE id = ? AND store_id = ?", (product_id, g.user["store_id"])).fetchone()
         if product is None or quantity > product["stock"] or quantity > 999:
             abort(409, "Revisá las cantidades disponibles en stock.")
         items.append({"product_id": product_id, "name": product["name"], "size": product["size"],
@@ -468,9 +628,9 @@ def sales():
     total = amount if amount is not None else sum(item["quantity"] * item["unit"] for item in items)
     with connection:
         sale_id = connection.execute(
-            "INSERT INTO sales(token, items, total, seller, sold_on, partial) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            "INSERT INTO sales(token, items, total, seller, sold_on, partial, store_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (token, json.dumps(items), total, g.user["username"],
-             datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date().isoformat(), int(partial)),
+             datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date().isoformat(), int(partial), g.user["store_id"]),
         ).fetchone()["id"]
         payload = qr_payload(sale_id, token, items, total)
     return jsonify(payload), 201
@@ -488,8 +648,8 @@ def qr_payload(sale_id, token, items, total):
 def sale_qr(sale_id):
     sale = db().execute("""
         SELECT token, items, total, seller, partial, verified, receipt IS NOT NULL AS received
-        FROM sales WHERE id = ? AND canceled = 0
-    """, (sale_id,)).fetchone()
+        FROM sales WHERE id = ? AND canceled = 0 AND store_id = ?
+    """, (sale_id, g.user["store_id"])).fetchone()
     if sale is None or not owns_sale(sale["seller"]):
         abort(404, "No encontramos esa venta.")
     if sale["verified"] or (sale["received"] and not sale["partial"]):
@@ -506,7 +666,7 @@ def update_sale(sale_id, action):
         lock_writes(connection, "products", "sales")
         sale = connection.execute(
             """SELECT items, delivered, verified, canceled, seller, partial, receipt IS NOT NULL AS received
-               FROM sales WHERE id = ?""", (sale_id,)
+               FROM sales WHERE id = ? AND store_id = ?""", (sale_id, g.user["store_id"])
         ).fetchone()
         if sale is None or not owns_sale(sale["seller"]):
             abort(404, "No encontramos esa venta.")
@@ -518,8 +678,8 @@ def update_sale(sale_id, action):
             if sale["delivered"]:
                 for item in json.loads(sale["items"]):
                     changed = connection.execute(
-                        "UPDATE products SET stock = stock + ? WHERE id = ?",
-                        (item["quantity"], item["product_id"]),
+                        "UPDATE products SET stock = stock + ? WHERE id = ? AND store_id = ?",
+                        (item["quantity"], item["product_id"], g.user["store_id"]),
                     ).rowcount
                     if not changed:
                         abort(409, "No se pudo reponer el stock de la venta.")
@@ -538,8 +698,8 @@ def update_sale(sale_id, action):
             for item in json.loads(sale["items"]):
                 quantity = item["quantity"]
                 changed = connection.execute("""
-                    UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?
-                """, (quantity, item["product_id"], quantity)).rowcount
+                    UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ? AND store_id = ?
+                """, (quantity, item["product_id"], quantity, g.user["store_id"])).rowcount
                 if not changed:
                     abort(409, f"Stock insuficiente para entregar {item['name']}.")
             connection.execute("UPDATE sales SET delivered = 1 WHERE id = ?", (sale_id,))
@@ -554,8 +714,8 @@ def review_payment(sale_id, payment_id, decision):
     with db() as connection:
         lock_writes(connection, "sales", "sale_payments")
         sale = connection.execute("""
-            SELECT seller, total, partial FROM sales WHERE id = ? AND canceled = 0
-        """, (sale_id,)).fetchone()
+            SELECT seller, total, partial FROM sales WHERE id = ? AND canceled = 0 AND store_id = ?
+        """, (sale_id, g.user["store_id"])).fetchone()
         if not sale or not sale["partial"] or not owns_sale(sale["seller"]):
             abort(404)
         payments = payment_details(connection, sale_id)
@@ -589,8 +749,8 @@ def partial_receipt(sale_id, payment_id):
     row = db().execute("""
         SELECT sales.seller, sale_payments.receipt FROM sale_payments
         JOIN sales ON sales.id = sale_payments.sale_id
-        WHERE sales.id = ? AND sales.canceled = 0 AND sale_payments.id = ?
-    """, (sale_id, payment_id)).fetchone()
+        WHERE sales.id = ? AND sales.canceled = 0 AND sale_payments.id = ? AND sales.store_id = ?
+    """, (sale_id, payment_id, g.user["store_id"])).fetchone()
     if not row or not owns_sale(row["seller"]):
         abort(404)
     return Response(row["receipt"], mimetype="image/jpeg")
@@ -598,12 +758,14 @@ def partial_receipt(sale_id, payment_id):
 
 def find_sale(token):
     sale = db().execute(
-        "SELECT id, items, total, canceled, partial, verified, receipt IS NOT NULL AS received FROM sales WHERE token = ?", (token,)
+        """SELECT sales.id, items, total, canceled, partial, verified, receipt IS NOT NULL AS received,
+                  store_id, stores.enabled, stores.transfer_alias
+           FROM sales JOIN stores ON stores.id = sales.store_id WHERE token = ?""", (token,)
     ).fetchone()
     if sale is None:
         abort(404, "No encontramos esa venta.")
-    if sale["canceled"]:
-        abort(410, "Esta venta fue cancelada.")
+    if sale["canceled"] or not sale["enabled"]:
+        abort(410, "Esta venta ya no está disponible.")
     return sale
 
 
@@ -654,13 +816,13 @@ def buyer(token):
                         ON CONFLICT(sale_id, fingerprint) DO NOTHING
                     """, (sale["id"], amount, receipt, fingerprint))
                 else:
-                    connection.execute("UPDATE sales SET receipt = ? WHERE id = ? AND receipt IS NULL AND canceled = 0",
+                    connection.execute("UPDATE sales SET receipt = ? WHERE id = ? AND receipt IS NULL AND canceled = 0 AND EXISTS (SELECT 1 FROM stores WHERE stores.id = sales.store_id AND stores.enabled = 1)",
                                        (receipt, sale["id"]))
             return redirect(url_for("buyer", token=token, enviado=1) if sale["partial"]
                             else url_for("buyer", token=token), code=303)
     return render_template("buyer.html", sale=sale, items=json.loads(sale["items"]),
                            upload_limit=4 if deployed else 6,
-                           transfer_alias=os.environ.get("CAJA_TRANSFER_ALIAS", "").strip(),
+                           transfer_alias=sale["transfer_alias"] or (os.environ.get("CAJA_TRANSFER_ALIAS", "").strip() if sale["store_id"] == 1 else ""),
                            token=token, error=error, balance=balance, paid=sale["total"] - balance,
                            upload_sent=request.args.get("enviado") == "1"), 400 if error else 200
 
@@ -679,7 +841,7 @@ def buyer_receipt(token):
 
 @app.get("/api/ventas/<int:sale_id>/comprobante")
 def register_receipt(sale_id):
-    sale = db().execute("SELECT seller FROM sales WHERE id = ? AND canceled = 0", (sale_id,)).fetchone()
+    sale = db().execute("SELECT seller FROM sales WHERE id = ? AND canceled = 0 AND store_id = ?", (sale_id, g.user["store_id"])).fetchone()
     if sale is None or not owns_sale(sale["seller"]):
         abort(404)
     return receipt_for(sale_id)

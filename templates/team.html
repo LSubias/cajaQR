@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Equipo · Caja QR{% endblock %}
+{% block content %}
+<main>
+  <h1>Equipo</h1>
+  {% if request.args.get("saved") %}<p class="success" role="status">Vendedor creado.</p>{% endif %}
+  {% if request.args.get("password_reset") %}<p class="success" role="status">Contraseña actualizada. El vendedor deberá volver a ingresar.</p>{% endif %}
+  <section class="panel stack">
+    <h2>Agregar vendedor</h2>
+    <form method="post" class="store-fields">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Usuario <input name="username" minlength="3" maxlength="40" required></label>
+      <label>Contraseña inicial <input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <button>Crear vendedor</button>
+    </form>
+  </section>
+  <section class="panel stack sales">
+    <h2>Usuarios de este comercio</h2>
+    <ul>
+      {% for user in staff %}
+      <li>
+        {{ user.username }} · {{ "Administrador" if user.role == "admin" else "Vendedor" }}
+        {% if user.role == "seller" %}
+        <details>
+          <summary>Restablecer contraseña</summary>
+          <form method="post" class="store-fields">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="reset_password">
+            <input type="hidden" name="username" value="{{ user.username }}">
+            <label>Nueva contraseña de {{ user.username }}
+              <input type="password" name="password" minlength="12" maxlength="128"
+                     autocomplete="new-password" required>
+            </label>
+            <button>Guardar contraseña</button>
+          </form>
+        </details>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+</main>
+{% endblock %}
